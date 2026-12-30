@@ -250,109 +250,6 @@ def process_postgres(
     return changed
 
 
-def process_seafile(
-    config: ImageConfig,
-) -> bool:
-    print("=" * 70)
-    print("Checking Seafile")
-    print("=" * 70)
-
-    state = load_state(config.name)
-
-    force = is_force_build()
-
-    latest = get_latest_matching_tag(
-        config.source_repository,
-        config.version_pattern,
-        max_pages=5,
-    )
-
-    if latest is None:
-        raise RuntimeError("No matching Seafile version found")
-
-    current = state.get("version")
-
-    print(f"Current: {current}")
-
-    print(f"Latest:  {latest}")
-
-    needs_build = force or current != latest
-
-    if not needs_build:
-        print("No update.")
-
-        return False
-
-    print("Build required.")
-
-    build_args = {}
-
-    for key, value in config.build_args.items():
-        build_args[key] = expand_template(
-            value,
-            latest,
-        )
-
-    # ------------------------------------------------------------
-    # メインタグ
-    # ------------------------------------------------------------
-
-    main_image = f"{config.target_registry}/{config.target_repository}:{latest}"
-
-    build_and_push(
-        dockerfile=config.dockerfile,
-        context=config.dockerfile.parent,
-        image=main_image,
-        build_args=build_args,
-    )
-
-    # ------------------------------------------------------------
-    # 追加タグ
-    # ------------------------------------------------------------
-
-    for tag_template in config.tags:
-        tag = expand_template(
-            tag_template,
-            latest,
-        )
-
-        # {version} はmain_imageと同じなのでスキップ
-        if tag == latest:
-            continue
-
-        target = f"{config.target_registry}/{config.target_repository}:{tag}"
-
-        print(f"Adding tag: {target}")
-
-        subprocess.run(
-            [
-                "docker",
-                "tag",
-                main_image,
-                target,
-            ],
-            check=True,
-        )
-
-        subprocess.run(
-            [
-                "docker",
-                "push",
-                target,
-            ],
-            check=True,
-        )
-
-    state["version"] = latest
-
-    save_state(
-        config.name,
-        state,
-    )
-
-    return True
-
-
 def process_generic(
     config: ImageConfig,
 ) -> bool:
@@ -417,9 +314,6 @@ def process(
 ) -> bool:
     if config.name == "postgres":
         return process_postgres(config)
-
-    if config.name == "seafile":
-        return process_seafile(config)
 
     return process_generic(config)
 
